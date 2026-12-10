@@ -82,6 +82,14 @@ function serve(port, cors) {
         }));
         return;
       }
+      if (req.url.startsWith("/slow-one.csv")) {
+        setTimeout(() => {
+          if (res.writableEnded) return;
+          res.writeHead(200, headers);
+          res.end(ONE_ROW);
+        }, 600);
+        return;
+      }
       if (req.url.startsWith("/one.csv")) { res.writeHead(200, headers); res.end(ONE_ROW); return; }
       if (req.url.startsWith("/list.csv")) { res.writeHead(200, headers); res.end(LIST_FLAT); return; }
       if (req.url.startsWith("/hier.csv")) { res.writeHead(200, headers); res.end(LIST_HIER); return; }
@@ -131,9 +139,44 @@ try {
     const baseTpl = await page.locator("#templateNow").innerText().catch(() => "");
     check("baseline: page without query shows IPS (not a list)", /International/.test(baseTpl) && !/Mapping suggestion list/.test(baseTpl), baseTpl);
     const href = await page.locator("#handoffDocs").getAttribute("href").catch(() => null);
-    check("header link to the developer guide", /mapper-handoff\.md$/.test(href || "") && /Connecting from another application/.test(await page.locator("#handoffDocs").innerText()), href);
-    const doc = await page.evaluate(async (h) => (await fetch(h)).ok, href);
-    check("developer guide is served", doc === true);
+    check("header link points to formatted mapper-handoff.html guide", /mapper-handoff\.html$/.test(href || "") && /Connecting from another application/.test(await page.locator("#handoffDocs").innerText()), href);
+    const splitterInfo = await page.evaluate(() => {
+      const grip = document.querySelector("#splitter .splitter-grip");
+      const dots = grip ? [...grip.querySelectorAll("span")] : [];
+      const r = grip?.getBoundingClientRect();
+      return {
+        exists: Boolean(grip),
+        dots: dots.length,
+        width: r?.width ?? 0,
+        height: r?.height ?? 0,
+        radius: grip ? getComputedStyle(grip).borderRadius : "",
+      };
+    });
+    check(
+      "horizontal pane #splitter uses matching three-dot pill grip",
+      splitterInfo.exists && splitterInfo.dots === 3 && splitterInfo.width >= 40 && splitterInfo.height >= 12 && splitterInfo.width > splitterInfo.height,
+      JSON.stringify(splitterInfo),
+    );
+    const rawMdOk = await page.evaluate(async (h) => (await fetch(h.replace(/\.html$/, ".md"))).ok, href);
+    check("raw mapper-handoff.md is still served", rawMdOk === true);
+
+    const docUrl = new URL(href, `${APP}/`).toString();
+    const docsPage = await open(docUrl, null);
+    await docsPage.page.waitForLoadState("networkidle");
+    const docsInfo = await docsPage.page.evaluate(() => ({
+      h1: document.querySelector("h1")?.textContent?.trim() || "",
+      hasPostMessage: (document.body.textContent || "").includes("termviz:load-map"),
+      bg: getComputedStyle(document.body).backgroundColor,
+    }));
+    check(
+      "mapper-handoff.html renders formatted documentation with styling",
+      /Connecting the TermViz mapping bench/.test(docsInfo.h1) && docsInfo.hasPostMessage && docsPage.errors.length === 0,
+      JSON.stringify({ ...docsInfo, errors: docsPage.errors }),
+    );
+    if (SHOT) {
+      await docsPage.page.screenshot({ path: "/tmp/termviz-handoff-docs.png", fullPage: false });
+    }
+    await docsPage.page.close();
     await page.close();
   }
 
@@ -186,7 +229,7 @@ try {
   // 1b. ?map= absolute cross-origin URL with CORS -> exactly one suggestion
   {
     const { page } = await open(`${APP}/termviz-mapper-test.html?map=${encodeURIComponent("http://localhost:45002/one.csv")}`);
-    await page.waitForFunction(() => /\b1 mapping suggestion\b/.test(document.querySelector("#stats")?.textContent || ""), null, { timeout: 30000 }).catch(() => {});
+    await page.waitForFunction(() => /(?:^|\D)1 mapping suggestion\b/.test(document.querySelector("#stats")?.textContent || ""), null, { timeout: 30000 }).catch(() => {});
     const n = await suggestionCount(page);
     check("?map= cross-origin URL with CORS", n === 1, `suggestions=${n}`);
     await page.close();
@@ -220,7 +263,7 @@ try {
   {
     const url = `${APP}/termviz-mapper-test.html?template=${encodeURIComponent("/models/International_Patient_Summary.opt")}&map=${encodeURIComponent("http://localhost:45002/one.csv")}`;
     const { page, errors } = await open(url);
-    await page.waitForFunction(() => /\b1 mapping suggestion\b/.test(document.querySelector("#stats")?.textContent || ""), null, { timeout: 45000 }).catch(() => {});
+    await page.waitForFunction(() => /(?:^|\D)1 mapping suggestion\b/.test(document.querySelector("#stats")?.textContent || ""), null, { timeout: 45000 }).catch(() => {});
     const n = await suggestionCount(page);
     const msg = await page.locator("#handoff").innerText().catch(() => "");
     check("?template= + ?map= together", n === 1 && !/could not/.test(msg) && errors.length === 0, `suggestions=${n} note="${msg}" errors=${errors.join("|")}`);
@@ -1027,6 +1070,107 @@ try {
       await protoOv.page.screenshot({ path: "/tmp/termviz-proto-overview.png", fullPage: true });
     }
     await protoOv.page.close();
+  }
+
+  // 10. External launches (?map= or postMessage host) do not load default IPS and show Loading on delay
+  {
+    const slowPage = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+    const slowErrors = [];
+    const slowUrls = [];
+    slowPage.on("pageerror", (e) => slowErrors.push(e.message));
+    slowPage.on("request", (req) => slowUrls.push(req.url()));
+    await slowPage.goto(`${APP}/termviz-mapper-test.html?lang=en&map=${encodeURIComponent("http://localhost:45002/slow-one.csv")}`, { waitUntil: "domcontentloaded" });
+    await slowPage.waitForSelector("#snomedLoading:not([hidden])", { timeout: 5000 });
+    const duringLoad = await slowPage.evaluate(() => ({
+      loadingText: document.querySelector("#snomedLoadingText")?.textContent?.trim() || "",
+      tpl: document.querySelector("#templateNow")?.textContent || "",
+      circles: document.querySelectorAll("#snomedSvg circle").length,
+      emptyHidden: document.querySelector("#snomedEmpty")?.hidden ?? false,
+    }));
+    if (SHOT) {
+      await slowPage.screenshot({ path: "/tmp/termviz-loading.png" });
+    }
+    await slowPage.waitForFunction(() => /(?:^|\D)1 mapping suggestion\b/.test(document.querySelector("#stats")?.textContent || ""), null, { timeout: 30000 });
+    const afterLoad = await slowPage.evaluate(() => ({
+      loadingHidden: document.querySelector("#snomedLoading")?.hidden ?? false,
+      tpl: document.querySelector("#templateNow")?.textContent || "",
+    }));
+    const requestedIps = slowUrls.some((u) => u.includes("International_Patient_Summary.opt"));
+    check(
+      "delayed ?map= shows Loading state without fetching or flashing default IPS",
+      !requestedIps &&
+        /Loading/.test(duringLoad.loadingText) &&
+        !/International/.test(duringLoad.tpl) &&
+        duringLoad.circles === 0 &&
+        duringLoad.emptyHidden &&
+        afterLoad.loadingHidden &&
+        /Mapping suggestion list/.test(afterLoad.tpl) &&
+        slowErrors.length === 0,
+      JSON.stringify({ requestedIps, duringLoad, afterLoad, slowErrors }),
+    );
+    await slowPage.close();
+
+    // Delayed host postMessage: wait 350ms after termviz:ready before posting map
+    const host = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+    const hostUrls = [];
+    host.on("request", (req) => hostUrls.push(req.url()));
+    await host.goto("http://localhost:45002/host.html");
+    await host.evaluate((app) => {
+      window.inbox = [];
+      window.addEventListener("message", (e) => window.inbox.push({ origin: e.origin, data: e.data }));
+      const frame = document.createElement("iframe");
+      frame.id = "tv";
+      frame.style.cssText = "width:1400px;height:800px";
+      frame.src = `${app}/termviz-mapper-test.html?lang=en`;
+      document.body.append(frame);
+    }, APP);
+    await host.waitForFunction(() => window.inbox.some((m) => m.data?.type === "termviz:ready"), null, { timeout: 20000 });
+    await host.waitForTimeout(350);
+    const inner = host.frames().find((f) => f.url().includes("termviz-mapper-test"));
+    const whileWaiting = await inner.evaluate(() => ({
+      loadingHidden: document.querySelector("#snomedLoading")?.hidden ?? true,
+      loadingText: document.querySelector("#snomedLoadingText")?.textContent?.trim() || "",
+      treeHidden: document.querySelector("#bench")?.classList.contains("is-tree-hidden") ?? false,
+      tpl: document.querySelector("#templateNow")?.textContent || "",
+      circles: document.querySelectorAll("#snomedSvg circle").length,
+    }));
+    await host.evaluate((csv) => document.querySelector("#tv").contentWindow.postMessage({ type: "termviz:load-map", csv }, "*"), ONE_ROW);
+    await host.waitForFunction(() => window.inbox.some((m) => m.data?.type === "termviz:map-loaded"), null, { timeout: 30000 });
+    const afterPost = await inner.evaluate(() => ({
+      loadingHidden: document.querySelector("#snomedLoading")?.hidden ?? false,
+      stats: document.querySelector("#stats")?.textContent || "",
+    }));
+    const hostRequestedIps = hostUrls.some((u) => u.includes("International_Patient_Summary.opt"));
+    check(
+      "hosted iframe awaiting postMessage shows Loading without IPS flash or bottom tree",
+      !hostRequestedIps &&
+        !whileWaiting.loadingHidden &&
+        /Loading/.test(whileWaiting.loadingText) &&
+        whileWaiting.treeHidden &&
+        !/International/.test(whileWaiting.tpl) &&
+        whileWaiting.circles === 0 &&
+        afterPost.loadingHidden &&
+        /(?:^|\D)1 mapping suggestion\b/.test(afterPost.stats),
+      JSON.stringify({ hostRequestedIps, whileWaiting, afterPost }),
+    );
+    await host.close();
+
+    // Failed ?map= still skips IPS cleanly
+    const failPage = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+    const failUrls = [];
+    failPage.on("request", (req) => failUrls.push(req.url()));
+    await failPage.goto(`${APP}/termviz-mapper-test.html?lang=en&map=${encodeURIComponent("http://localhost:45002/missing.csv")}`);
+    await failPage.waitForFunction(() => document.querySelector("#handoff") && !document.querySelector("#handoff").hidden && /404/.test(document.querySelector("#handoff").textContent), null, { timeout: 20000 });
+    const failState = await failPage.evaluate(() => ({
+      loadingHidden: document.querySelector("#snomedLoading")?.hidden ?? false,
+      tpl: document.querySelector("#templateNow")?.textContent || "",
+    }));
+    check(
+      "failed ?map= shows error without fetching default IPS",
+      !failUrls.some((u) => u.includes("International_Patient_Summary.opt")) && failState.loadingHidden && !/International/.test(failState.tpl),
+      JSON.stringify({ failUrls: failUrls.filter((u) => u.includes(".opt")), ...failState }),
+    );
+    await failPage.close();
   }
 } finally {
   await browser.close();

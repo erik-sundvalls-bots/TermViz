@@ -181,23 +181,67 @@ main {
 
 .splitter {
   flex: none;
-  height: 8px;
+  height: 10px;
+  z-index: 6;
+  overflow: visible;
   cursor: row-resize;
   background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
   position: relative;
   touch-action: none;
 }
 
-.splitter::after {
-  content: "";
+.splitter:focus-visible { outline: none; }
+
+.splitter:hover,
+.splitter:focus-visible,
+.splitter.is-resizing {
+  background: linear-gradient(var(--teal), var(--teal)) center / 100% 2px no-repeat;
+}
+
+.splitter-grip {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 36px;
-  height: 4px;
-  border-radius: 99px;
-  background: #b7afa2;
   transform: translate(-50%, -50%);
+  width: 48px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid #bfb6a6;
+  background: var(--card);
+  box-shadow: 0 1px 4px rgba(28, 36, 48, 0.14);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.splitter-grip span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #8e8679;
+}
+
+.splitter:hover .splitter-grip,
+.splitter:focus-visible .splitter-grip,
+.splitter.is-resizing .splitter-grip {
+  border-color: var(--teal);
+  background: #f2f8f7;
+  box-shadow: 0 2px 6px rgba(15, 110, 107, 0.22);
+}
+
+.splitter:hover .splitter-grip span,
+.splitter:focus-visible .splitter-grip span,
+.splitter.is-resizing .splitter-grip span {
+  background: var(--teal);
+}
+
+body.is-pane-resizing {
+  cursor: row-resize;
+  user-select: none;
 }
 
 .snomed-body {
@@ -587,6 +631,38 @@ h2 {
 }
 
 .empty p { margin: 0; line-height: 1.45; }
+
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  background: rgba(229, 238, 240, 0.72);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.loading-overlay[hidden] { display: none; }
+
+.loading-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(15, 110, 107, 0.22);
+  border-top-color: var(--teal);
+  animation: termviz-spin 0.8s linear infinite;
+  flex: none;
+}
+
+@keyframes termviz-spin {
+  to { transform: rotate(360deg); }
+}
 
 .layout-switch { display: flex; gap: 4px; flex: none; }
 
