@@ -71,9 +71,11 @@ The dev server listens on port **44731**. Open `/` for the overview or `/termviz
 
 ## Pages
 
-- `/` — landing page with separate sections for the 2026 D3 7 additions and the preserved 2013 original files
+- `/` — landing page separating the 2026 D3 7 additions, the Nordic Ontoserver v2 updates, and the untouched 2013 originals
 - `/termviz-mapper-test.html` — IPS SNOMED CT / openEHR mapping bench
-- `/termviz-test-1-d3v7.html` — D3 7.9.2 port of the original cardiovascular sample graph and least-common-parent highlight
+- `/termviz-test-1-d3v7.html` — D3 7.9.2 unified publication graph combining the cardiovascular SNOMED CT hierarchy, inverted template dendrogram, cross-links, and least-common-parent highlight
+- `/prototyping/index.html` & `/prototyping/variants-overview.html` — prototyping progression (V1–V8) including the multilingual SNOMED CT / ICD-10-SE / KVÅ / ATC / NPU / `ehrtslib` stack
+- `/termviz-test-1-v2.html`, `/AAUtemplateConverter-v2.html`, `/LCP-v2.html`, `/LCP2-v2.html` — updated v2 versions pointing to the HL7 Nordic Ontoserver (`https://tx-nordics.fhir.org/fhir/r4`) and local `d3.v2.min.js`
 - `/termviz-test-1.html`, `/AAUtemplateConverter.html`, `/LCP.html`, `/LCP2.html` — untouched 2013 D3 v2 originals
 
 ## Citing the original work
